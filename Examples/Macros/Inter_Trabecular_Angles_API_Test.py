@@ -1,9 +1,9 @@
 #@ CommandService cs
 #@ DatasetIOService io
 #@ UIService ui
+#@ ConvertService convertService
 #@ Context ctxt
 #@ String image
-#@ String skeleton_nrrd
 #@ String table_csv
 #@ String outputdir
 #@ String iteratePruning
@@ -14,7 +14,7 @@
 #@ String useClusters
 #@ String printCentroids
 #@ String printCulledEdgePercentages
-# String showSkeleton
+#@ String showSkeleton
 #@ String skeleton_tif
 
 from ij import IJ
@@ -23,6 +23,7 @@ from math import floor
 import os
 import org.scijava.ui.UIService;
 from net.imagej import ImgPlus
+from net.imagej import Dataset
 from net.imagej.axis import Axes
 from net.imglib2.img import Img
 from net.imagej import DefaultDataset
@@ -35,26 +36,36 @@ from ij.io import FileSaver
 #Open image from path 
 outputdir
 
-#open input image as IJ1-style image to be compatabile with wrapper  
 IJ.run("Clear BoneJ results");
+# Current BoneJ2 wrappers want a Dataset (`inputDataset`) and have to be run with
+# process=True, otherwise the input never gets assigned and run() fails. IJ.open
+# keeps the NRRD's voxel size and ConvertService carries it over to the Dataset.
+# Arguments arrive as strings, so they're converted to the types BoneJ expects.
 IJ.open(image)
-input_Image = IJ.getImage() # BoneJ2 Thickness wrapper requires IJ1 image data, ImagePlus
-input_image_ij1 = IJ.run(input_Image,"Multiply...", "value=255 stack"); 
+imp = IJ.getImage()
+dataset = convertService.convert(imp, Dataset)
 
-
-#Run Intertrabecular Angles Plugin specifying parameters 
-wrapper = cs.run("org.bonej.wrapperPlugins.IntertrabecularAngleWrapper", False, ["inputImage",input_Image,"iteratePruning",iteratePruning,"useClusters", useClusters, "printCentroids", printCentroids,"printCulledEdgePercentages", printCulledEdgePercentages,"minimumValence",minimumValence,"maximumValence",maximumValence,"minimumTrabecularLength",minimumTrabecularLength,"marginCutOff",marginCutOff])
-
-#Need to confirm largest skeleton is being processed 
+wrapper = cs.run("org.bonej.wrapperPlugins.IntertrabecularAngleWrapper", True,
+    ["inputDataset", dataset, "iteratePruning", iteratePruning == "True", "useClusters", useClusters == "True",
+     "printCentroids", printCentroids == "True", "printCulledEdgePercentages", printCulledEdgePercentages == "True",
+     "minimumValence", int(minimumValence), "maximumValence", int(maximumValence),
+     "minimumTrabecularLength", float(minimumTrabecularLength), "marginCutOff", int(marginCutOff),
+     "showSkeleton", showSkeleton == "True"])
 wrapperInstance = wrapper.get()
-# skeleton_tif = wrapper.getOutput("skeletonImage")
-# IJ.save(skeleton_tif, outputdir+"ROI-"+NAME+"-skeleton.tif")
+skeleton = wrapperInstance.getOutput("skeletonDataset")
+if skeleton is not None:
+    io.save(skeleton, outputdir + "skeleton.tif")
 
+# repr instead of str for floats: Jython's str() only keeps 12 significant
+# digits, so values were being rounded on the way out. Everything else stays
+# str() so strings don't pick up quotes.
+def cell(value):
+    return repr(value) if isinstance(value, float) else str(value)
 
 table = SharedTable.getTable()
 # print(table)
 
-f = open(outputdir+"ROI-"+NAME+"-table.csv", 'wb')
+f = open(outputdir+"table.csv", 'wb')
 f.write('\n')
 f.write("rowname,")
 
@@ -66,7 +77,7 @@ f.write('\n')
 for i in range(0,len(table)):
 	f.write(table.getColumnHeader(i)+",")
 	for j in range(0,len(table[i])):
-		f.write(str(table[i][j])+",")
+		f.write(cell(table[i][j])+",")
 	f.write('\n')
 f.close()
 			

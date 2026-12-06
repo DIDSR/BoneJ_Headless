@@ -1,6 +1,7 @@
 #@ CommandService cs
 #@ DatasetIOService io
 #@ UIService ui
+#@ ConvertService convertService
 #@ Context ctxt
 
 #@ String image
@@ -21,6 +22,7 @@ import os
 
 
 from net.imagej import ImgPlus
+from net.imagej import Dataset
 from net.imagej.axis import Axes
 from net.imglib2.img import Img
 from net.imagej import DefaultDataset
@@ -34,23 +36,37 @@ from ij.io import FileSaver
 
 outputdir
 
-#open input image as IJ1-style image to be compatabile with wrapper  
 IJ.run("Clear BoneJ results");
+# Current BoneJ2 wrappers want a Dataset (`inputDataset`) and have to be run with
+# process=True, otherwise the input never gets assigned and run() fails. IJ.open
+# keeps the NRRD's voxel size and ConvertService carries it over to the Dataset.
+# Arguments arrive as strings, so they're converted to the types BoneJ expects.
 IJ.open(image)
-input_Image = IJ.getImage() # BoneJ2 Thickness wrapper requires IJ1 image data, ImagePlus
-input_image_ij1 = IJ.run(input_Image,"Multiply...", "value=255 stack"); 
+imp = IJ.getImage()
+dataset = convertService.convert(imp, Dataset)
 
-wrapper = cs.run("org.bonej.wrapperPlugins.AnalyseSkeletonWrapper", False, ["inputImage",input_Image,"pruneCycleMethod",pruneCycleMethod,"pruneEnds",pruneEnds,"excludeRoi",excludeRoi,"calculateShortestPaths",calculateShortestPaths,"verbose",verbose,"displaySkeletons",displaySkeletons])
+wrapper = cs.run("org.bonej.wrapperPlugins.AnalyseSkeletonWrapper", True,
+    ["inputDataset", dataset, "pruneCycleMethod", pruneCycleMethod, "pruneEnds", pruneEnds == "True", "excludeRoi", excludeRoi == "True",
+     "calculateShortestPaths", calculateShortestPaths == "True", "verbose", verbose == "True", "displaySkeletons", displaySkeletons == "True"])
 wrapperInstance = wrapper.get()
-#Call skeleton and save
-skeleton = wrapperInstance.getOutput("skeleton")
+# There's no `skeleton` output anymore. The tagged skeleton is `taggedImage`, and
+# it's only set when displaySkeletons is true. It's saved where
+# BoneJ_Module_Secondary.Analyze_Skeleton looks for it (the old name used an
+# undefined NAME).
+skeleton = wrapperInstance.getOutput("taggedImage")
+if skeleton is not None:
+    io.save(skeleton, outputdir + "skeleton.tif")
 
-IJ.save(skeleton, outputdir+"ROI-"+NAME+"-skeleton.tif")
+# repr instead of str for floats: Jython's str() only keeps 12 significant
+# digits, so values were being rounded on the way out. Everything else stays
+# str() so strings don't pick up quotes.
+def cell(value):
+    return repr(value) if isinstance(value, float) else str(value)
 
 table = SharedTable.getTable()
 print(table)
 
-f = open(outputdir+"ROI-"+NAME+"-table.csv", 'wb')
+f = open(outputdir+"table.csv", 'wb')
 f.write('\n')
 f.write("rowname,")
 
@@ -62,7 +78,7 @@ f.write('\n')
 for i in range(0,len(table)):
 	f.write(table.getColumnHeader(i)+",")
 	for j in range(0,len(table[i])):
-		f.write(str(table[i][j])+",")
+		f.write(cell(table[i][j])+",")
 	f.write('\n')
 f.close()
 			

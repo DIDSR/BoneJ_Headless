@@ -49,6 +49,12 @@ wrapperBV = cs.run("org.bonej.wrapperPlugins.ElementFractionWrapper", True, ["in
 wrapperBVInstance = wrapperBV.get()
 
 #Save results to csv file 
+# repr instead of str for floats: Jython's str() only keeps 12 significant
+# digits, so values were being rounded on the way out. Everything else stays
+# str() so strings don't pick up quotes.
+def cell(value):
+    return repr(value) if isinstance(value, float) else str(value)
+
 table =SharedTable.getTable()
 # print(table)
 f = open(outputdir+"table.csv", 'wb')
@@ -63,7 +69,7 @@ f.write('\n')
 for i in range(0,len(table)):
 	f.write(table.getColumnHeader(i)+",")
 	for j in range(0,len(table[i])):
-		f.write(str(table[i][j])+",")
+		f.write(cell(table[i][j])+",")
 	f.write('\n')
 f.close()
 

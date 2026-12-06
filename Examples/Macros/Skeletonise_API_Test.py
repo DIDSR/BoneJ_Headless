@@ -1,6 +1,7 @@
 # @CommandService cs
 #@ DatasetIOService io
 #@ UIService ui
+#@ ConvertService convertService
 # @Context ctxt
 
 #@ String image
@@ -13,6 +14,7 @@ import os
 
 
 from net.imagej import ImgPlus
+from net.imagej import Dataset
 from net.imagej.axis import Axes
 from net.imglib2.img import Img
 from net.imagej import DefaultDataset
@@ -26,16 +28,18 @@ from ij.io import FileSaver
 
 outputdir
 
-#open input image as IJ1-style image to be compatabile with wrapper  
 IJ.run("Clear BoneJ results");
+# Current BoneJ2 wrappers want a Dataset (`inputDataset`) and have to be run with
+# process=True, otherwise the input never gets assigned and run() fails. IJ.open
+# keeps the NRRD's voxel size and ConvertService carries it over to the Dataset.
 IJ.open(image)
-input_Image = IJ.getImage() # BoneJ2 Thickness wrapper requires IJ1 image data, ImagePlus
-input_image_ij1 = IJ.run(input_Image,"Multiply...", "value=255 stack"); 
+imp = IJ.getImage()
+dataset = convertService.convert(imp, Dataset)
 
-
-#Run Skeletonise Plugin specifying parameters 
-wrapper = cs.run("org.bonej.wrapperPlugins.SkeletoniseWrapper", False, ["inputImage",input_Image])
+wrapper = cs.run("org.bonej.wrapperPlugins.SkeletoniseWrapper", True, ["inputDataset", dataset])
 wrapperInstance = wrapper.get()
-#Call skeleton and save
-skeleton_tif = wrapperInstance.getOutput("skeleton")
-IJ.save(skeleton_tif, outputdir + NAME +"-skeleton.tif")
+# The output is skeletonDataset in current BoneJ2. It is saved where
+# BoneJ_Module_Secondary.Skeletonise reads it (the old name used an undefined NAME).
+skeleton_tif = wrapperInstance.getOutput("skeletonDataset")
+if skeleton_tif is not None:
+    io.save(skeleton_tif, outputdir + "skeleton.tif")
