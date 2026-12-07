@@ -1,6 +1,7 @@
 # @CommandService cs
 #@ DatasetIOService io
 #@ UIService ui
+#@ ConvertService convertService
 # @Context ctxt
 #@ String NDirs 
 #@ String nLines
@@ -22,6 +23,7 @@ reload(sys)
 sys.setdefaultencoding('utf-8')
 
 from net.imagej import ImgPlus
+from net.imagej import Dataset
 from net.imagej.axis import Axes
 from net.imglib2.img import Img
 
@@ -37,12 +39,29 @@ from ij.io import FileSaver
 #Open image from path 
 outputdir 
 IJ.run("Clear BoneJ results");
-#open input image as I21-style image to be compatabile with wrapper  "integerDirections",2000,"IntegarLines",10000,"samplingIncrement",1.73
-input_image = IJ.openImage(image)
-output = ImagePlusAdapter.wrapImgPlus(input_image) 
-wrapper = cs.run("org.bonej.wrapperPlugins.AnisotropyWrapper", False, ["inputImage",output,"directions",NDirs,"lines",nLines,"samplingIncrement",samplingincrement,"printRadii",radii, "printEigens",eigens])
+# Current BoneJ2 wrappers want a Dataset (`inputDataset`) and have to be run with
+# process=True, otherwise the input never gets assigned and run() fails. IJ.open
+# keeps the NRRD's voxel size and ConvertService carries it over to the Dataset.
+# Arguments arrive as strings, so they're converted to the types BoneJ expects.
+IJ.open(image)
+imp = IJ.getImage()
+dataset = convertService.convert(imp, Dataset)
+
+# Inputs the Python side doesn't expose are set to BoneJ's defaults. Otherwise
+# SciJava fills them with whatever was saved from an earlier run (including the
+# GUI), which can change the numbers.
+wrapper = cs.run("org.bonej.wrapperPlugins.AnisotropyWrapper", True,
+    ["inputDataset", dataset, "directions", int(NDirs), "lines", int(nLines), "samplingIncrement", float(samplingincrement),
+     "printRadii", radii == "True", "printEigens", eigens == "True",
+     "displayMILVectors", False, "printMILVectorsToTable", False])
 wrapperInstance = wrapper.get()
 
+
+# repr instead of str for floats: Jython's str() only keeps 12 significant
+# digits, so values were being rounded on the way out. Everything else stays
+# str() so strings don't pick up quotes.
+def cell(value):
+    return repr(value) if isinstance(value, float) else str(value)
 
 table =SharedTable.getTable()
 
@@ -58,6 +77,6 @@ f.write('\n')
 for i in range(0,len(table)):
 	f.write(table.getColumnHeader(i)+",")
 	for j in range(0,len(table[i])):
-		f.write(str(table[i][j])+",")
+		f.write(cell(table[i][j])+",")
 	f.write('\n')
 f.close()

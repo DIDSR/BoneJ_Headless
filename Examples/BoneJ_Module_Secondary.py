@@ -34,14 +34,25 @@ def _run_fiji_and_check(fiji_cmd, expected_path):
                 expected_path, result.returncode, result.stdout[-4000:], result.stderr[-4000:]
             )
         )
+    return result
 
 
 def _run_fiji_and_read_table(fiji_cmd, table_csv_path):
-    _run_fiji_and_check(fiji_cmd, table_csv_path)
+    result = _run_fiji_and_check(fiji_cmd, table_csv_path)
     with open(table_csv_path, "r", encoding='utf-8') as file:
         reader = csv.reader(file)
         metric_dict = {row[0]: row[1:] for row in reader if row and row[0]}
-    return {key: value[0].strip('"') for key, value in metric_dict.items()}
+    clean = {key: value[0].strip('"') for key, value in metric_dict.items()}
+    # See _run_fiji_and_read_table in BoneJ_Module.py.
+    if len(clean) <= 1:
+        raise RuntimeError(
+            "Fiji wrote {} but it holds no measurements (exit code {}).\n"
+            "--- Fiji stdout (last 4000 chars) ---\n{}\n"
+            "--- Fiji stderr (last 4000 chars) ---\n{}".format(
+                table_csv_path, result.returncode, result.stdout[-4000:], result.stderr[-4000:]
+            )
+        )
+    return clean
 
 
 def Fractal_Dimension(array,voxel_size,fiji_path,startBoxSize,smallestBoxSize,scaleFactor,autoParam):
@@ -199,6 +210,7 @@ def Analyze_Skeleton(array,voxel_size,fiji_path,pruneCycleMethod=None,pruneEnds=
                          ", excludeRoi="+"\""+excludeRoi+"\"",
                          ", calculateShortestPaths="+"\""+calculateShortestPaths+"\"",
                          ", verbose="+"\""+verbose+"\"",
+                         ", displaySkeletons="+"\""+displaySkeletons+"\"",
                          ", skeleton_tif="+"\""+skeleton_tif+"\"",
                          ", outputdir="+"\""+outputdir+"\"",
                          ", table_csv="+"\""+table_csv+"\""+"\'"])
@@ -235,6 +247,7 @@ def Intertrabecular_Angles(array,voxel_size,fiji_path,minimumValence=3,maximumVa
     printCentroids = str(printCentroids)
     printCulledEdgePercentages = str(printCulledEdgePercentages)
     useClusters = str(useClusters)
+    showSkeleton = str(showSkeleton)
     
     tempdir = tempfile.TemporaryDirectory()
     data1_nrrd = os.path.join(tempdir.name,"img.nrrd")
@@ -256,6 +269,7 @@ def Intertrabecular_Angles(array,voxel_size,fiji_path,minimumValence=3,maximumVa
                          ", useClusters="+"\""+useClusters+"\"",
                          ", iteratePruning="+"\""+iteratePruning+"\"",", printCentroids="+"\""+printCentroids+"\"",
                          ", printCulledEdgePercentages="+"\""+printCulledEdgePercentages+"\"",
+                         ", showSkeleton="+"\""+showSkeleton+"\"",
                          ", outputdir="+"\""+outputdir+"\"",
                          ", skeleton_tif="+"\""+skeleton_tif+"\"",
                          ", table_csv="+"\""+table_csv+"\""+"\'"])

@@ -29,7 +29,18 @@ def _run_fiji_and_read_table(fiji_cmd, table_csv_path):
     with open(table_csv_path, "r", encoding='utf-8') as file:
         reader = csv.reader(file)
         metric_dict = {row[0]: row[1:] for row in reader if row and row[0]}
-    return {key: value[0].strip('"') for key, value in metric_dict.items()}
+    clean = {key: value[0].strip('"') for key, value in metric_dict.items()}
+    # A table with only the header row means BoneJ didn't measure anything (a
+    # canceled command still writes the file, just empty).
+    if len(clean) <= 1:
+        raise RuntimeError(
+            "Fiji wrote {} but it holds no measurements (exit code {}).\n"
+            "--- Fiji stdout (last 4000 chars) ---\n{}\n"
+            "--- Fiji stderr (last 4000 chars) ---\n{}".format(
+                table_csv_path, result.returncode, result.stdout[-4000:], result.stderr[-4000:]
+            )
+        )
+    return clean
 
 
 def Thickness(array,voxel_size,fiji_path,showMaps = True, maskArtefacts = True):
@@ -114,10 +125,13 @@ def Separation(array,voxel_size,fiji_path,showMaps = True, maskArtefacts = True)
 
 
     # save to temporary directory
-    # Uncompressed NRRD: pynrrd gzips by default, and not every Fiji NRRD reader
-    # handles gzip. The unit is spelled out because ThicknessWrapper's isotropy
-    # check converts units with UDUNITS, which cannot parse 'um'.
-    header = {'units': ['micrometer', 'micrometer', 'micrometer'],'spacings': voxel_size,'encoding':'raw'}
+    # Kept uncompressed so the file also opens with SCIFIO (io.open), which can't
+    # read gzip. The macro itself uses IJ.open, which reads both, so the reason in
+    # #2's comment didn't apply here.
+    # 'um' like the other functions, so the columns read (µm) to match Thickness.
+    # #2 changed it to 'micrometer' thinking ThicknessWrapper couldn't parse 'um',
+    # but Separation runs and gives the same numbers either way.
+    header = {'units': ['um', 'um', 'um'],'spacings': voxel_size,'encoding':'raw'}
 
     nrrd.write(data1_nrrd,array,header)
 
@@ -256,8 +270,9 @@ def Area_VolumeFraction(array,voxel_size,fiji_path):
     macro_file = os.path.abspath(os.path.join(os.path.dirname(__file__),"Macros/Area_VolumeFraction_API_Test.py"))
     
     # save to temporary directory
-    # Uncompressed NRRD: pynrrd gzips by default (compression_level=0 does not
-    # change the encoding), and not every Fiji NRRD reader handles gzip.
+    # Kept uncompressed so the file also opens with SCIFIO (io.open), which can't
+    # read gzip. The macro itself uses IJ.open, which reads both, so the reason in
+    # #2's comment didn't apply here.
     header = {'units': ['um', 'um', 'um'],'spacings': voxel_size,'encoding':'raw'}
 
     nrrd.write(data1_nrrd,array,header)
@@ -369,15 +384,21 @@ def Ellipsoid_Factor(array,voxel_size,fiji_path,nVectors = 100,vectorIncrement =
 "img_c",
 "img_flinn_peak_plot"]
 
+    img_tif = None
     for name in output_names:
         
         optional_dict={}
-        if showMaps=="True":
-            img_path = outputdir + name + ".tif"
+        img_path = outputdir + name + ".tif"
+        # Only the EF image is always written; the rest depend on
+        # showSecondaryImages and showFlinnPlots (see the macro).
+        if showMaps=="True" and os.path.exists(img_path):
             img_tif = tiff.imread(img_path)
-            z_center = img_tif.shape[2] // 2
             plt.figure()
-            plt.imshow(img_tif[:, :, z_center])
+            if img_tif.ndim == 3:
+                z_center = img_tif.shape[2] // 2
+                plt.imshow(img_tif[:, :, z_center])
+            else:  # the Flinn plots are 2D
+                plt.imshow(img_tif)
             plt.title(name) 
             plt.axis("off")
             plt.show()  
